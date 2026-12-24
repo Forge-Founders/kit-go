@@ -1,0 +1,10 @@
+{
+  "stack": "go",
+  "command": [
+    "go",
+    "mod",
+    "init",
+    "github.com/Forge-Founders/kit-go"
+  ],
+  "created": "2026-12-24"
+}
