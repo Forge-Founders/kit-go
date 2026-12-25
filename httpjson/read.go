@@ -1,34 +1,71 @@
 package httpjson
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
+	"strings"
 )
 
-// Read decodes one JSON value from the request body. Bodies over maxBytes,
-// unknown fields and data after the value are rejected. The returned error is
-// an Error ready for WriteError: 413 PAYLOAD_TOO_LARGE or 400 INVALID_BODY.
-// Required fields and business rules are up to the caller.
+// wholeBody is the field name when the problem is not in one field.
+const wholeBody = "request_body"
+
+// Read decodes one JSON value from the request body. The returned error is an
+// Error ready for WriteError:
+//
+//	400 MALFORMED_REQUEST  not JSON, or data after the value
+//	413 PAYLOAD_TOO_LARGE  more than maxBytes
+//	422 INVALID_PARAMS     unknown field or wrong type, named in validation_errors
+//
+// Required fields and business rules are up to the caller; see Invalid.
 func Read[T any](w http.ResponseWriter, r *http.Request, maxBytes int64) (T, error) {
-	var value T
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBytes))
+	var value, zero T
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBytes))
+	if err != nil {
+		return zero, readError(err)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
-	err := decoder.Decode(&value)
-	if err == nil {
-		_, err = decoder.Token()
-		if errors.Is(err, io.EOF) {
-			return value, nil
-		}
+	if err := decoder.Decode(&value); err != nil {
+		return zero, readError(err)
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
 		if err == nil {
 			err = errors.New("data after the JSON value")
 		}
+		return zero, readError(err)
 	}
-	var zero T
+	return value, nil
+}
+
+func readError(err error) Error {
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
-		return zero, Error{Status: http.StatusRequestEntityTooLarge, Code: "PAYLOAD_TOO_LARGE", Message: "Request body is too large", Err: err}
+		return Error{Status: http.StatusRequestEntityTooLarge, Code: "PAYLOAD_TOO_LARGE", Message: Text.TooLarge, Err: err}
 	}
-	return zero, Error{Status: http.StatusBadRequest, Code: "INVALID_BODY", Message: "Request body is not valid", Err: err}
+	var wrongType *json.UnmarshalTypeError
+	if errors.As(err, &wrongType) {
+		return invalidField(wrongType.Field, Text.WrongType, err)
+	}
+	// encoding/json has no error type for this one.
+	if quoted, found := strings.CutPrefix(err.Error(), "json: unknown field "); found {
+		field, unquoteErr := strconv.Unquote(quoted)
+		if unquoteErr != nil {
+			field = ""
+		}
+		return invalidField(field, Text.UnknownField, err)
+	}
+	return Error{Status: http.StatusBadRequest, Code: "MALFORMED_REQUEST", Message: Text.Malformed, Err: err}
+}
+
+func invalidField(field, message string, cause error) Error {
+	if field == "" {
+		field = wholeBody
+	}
+	invalid := Invalid(Text.Invalid, FieldError{Field: field, Message: message})
+	invalid.Err = cause
+	return invalid
 }

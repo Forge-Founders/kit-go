@@ -18,8 +18,8 @@ func TestWriteError(t *testing.T) {
 		"known":        {Error{Status: 409, Code: "SEAT_TAKEN", Message: "Seat taken", Err: cause}, 409, `{"message":"Seat taken","error_code":"SEAT_TAKEN"}`},
 		"wrapped":      {fmt.Errorf("handler: %w", Error{Status: 404, Code: "X", Message: "m"}), 404, `{"message":"m","error_code":"X"}`},
 		"extra":        {Error{Status: 400, Code: "X", Message: "m", Extra: map[string]any{"field": "email"}}, 400, `{"message":"m","error_code":"X","extra":{"field":"email"}}`},
-		"defaults":     {Error{}, 500, `{"message":"Internal Server Error","error_code":"INTERNAL_ERROR"}`},
-		"unknown":      {cause, 500, `{"message":"internal server error","error_code":"INTERNAL_ERROR"}`},
+		"defaults":     {Error{}, 500, `{"message":"Internal Server Error","error_code":"UNEXPECTED_ERROR"}`},
+		"unknown":      {cause, 500, `{"message":"Something went wrong on our side.","error_code":"UNEXPECTED_ERROR"}`},
 		"broken extra": {Error{Status: 400, Code: "X", Message: "m", Extra: map[string]any{"f": func() {}}}, 400, `{"message":"m","error_code":"X"}`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -50,7 +50,7 @@ func TestWrite(t *testing.T) {
 	if err := Write(recorder, http.StatusOK, func() {}); err == nil {
 		t.Fatal("the encoding error was hidden")
 	}
-	if recorder.Code != 500 || recorder.Body.String() != `{"message":"failed to encode response","error_code":"ENCODING_FAILED"}` {
+	if recorder.Code != 500 || recorder.Body.String() != `{"message":"Something went wrong on our side.","error_code":"ENCODING_FAILED"}` {
 		t.Fatalf("%d %s", recorder.Code, recorder.Body)
 	}
 }
@@ -58,7 +58,7 @@ func TestWrite(t *testing.T) {
 func TestNotFound(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	NotFound(recorder, nil)
-	if recorder.Code != 404 || recorder.Body.String() != `{"message":"Route not found","error_code":"ROUTE_NOT_FOUND"}` {
+	if recorder.Code != 404 || recorder.Body.String() != `{"message":"Route not found.","error_code":"ROUTE_NOT_FOUND"}` {
 		t.Fatalf("%d %s", recorder.Code, recorder.Body)
 	}
 }
