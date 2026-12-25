@@ -180,7 +180,7 @@ go test -race ./...
 go vet ./...
 ```
 
-Requires Go 1.25 or newer.
+Requires Go 1.27 or newer.
 
 ## License
 
