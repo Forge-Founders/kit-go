@@ -67,10 +67,26 @@ Packages do not depend on each other, with two exceptions: destinations implemen
 ```go
 input, err := httpjson.Read[CreateOrder](w, r, 64<<10)
 if err != nil {
-	httpjson.WriteError(w, err) // 400 INVALID_BODY or 413 PAYLOAD_TOO_LARGE
+	httpjson.WriteError(w, err) // 400, 413 or 422, with the field when there is one
+	return
+}
+if input.Email == "" {
+	httpjson.WriteError(w, httpjson.Invalid("Some fields are not valid.",
+		httpjson.FieldError{Field: "email", Message: "Enter an email."}))
 	return
 }
 ```
+
+```json
+{
+  "message": "Some fields are not valid.",
+  "error_code": "INVALID_PARAMS",
+  "extra": {"validation_errors": [{"field": "email", "message": "Enter an email."}]}
+}
+```
+
+The messages the package writes by itself are in `httpjson.Text`. To translate them, change the
+fields once, before the server starts.
 
 ## Signing in
 
